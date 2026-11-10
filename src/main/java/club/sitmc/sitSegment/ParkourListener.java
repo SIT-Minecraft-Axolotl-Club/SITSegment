@@ -9,12 +9,17 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.inventory.InventoryAction;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.player.PlayerToggleSneakEvent;
 import org.bukkit.event.world.WorldLoadEvent;
@@ -152,7 +157,17 @@ public class ParkourListener implements Listener {
         if (session == null || !session.isStarted()) {
             return;
         }
-        // Player is being teleported away by an external source — save progress with current location
+        Location to = event.getTo();
+        if (to == null || to.getWorld() == null) {
+            return;
+        }
+        // Same-world teleports keep the run alive: the timer continues and reached
+        // checkpoints are unchanged, so nothing is saved or cleared.
+        if (to.getWorld().getName().equals(session.getWorldName())) {
+            return;
+        }
+        // Cross-world teleport: keep the elapsed time and last checkpoint so the run
+        // can continue after the player returns to that map.
         manager.saveAndRemoveSession(player);
     }
 
@@ -166,6 +181,54 @@ public class ParkourListener implements Listener {
     @EventHandler
     public void onWorldLoad(WorldLoadEvent event) {
         manager.bindWorldData(event.getWorld());
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onPlayerDropItem(PlayerDropItemEvent event) {
+        // Three parkour items are identified by the item itself and locked in every world.
+        if (manager.getItemUtil().isLockedParkourItem(event.getItemDrop().getItemStack())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onInventoryClick(InventoryClickEvent event) {
+        ItemUtil items = manager.getItemUtil();
+        if (items.isLockedParkourItem(event.getCurrentItem()) || items.isLockedParkourItem(event.getCursor())) {
+            event.setCancelled(true);
+            return;
+        }
+        if (event.getAction() == InventoryAction.HOTBAR_SWAP) {
+            int hotbarSlot = event.getHotbarButton();
+            if (hotbarSlot >= 0 && event.getWhoClicked() instanceof Player player) {
+                if (items.isLockedParkourItem(player.getInventory().getItem(hotbarSlot))) {
+                    event.setCancelled(true);
+                }
+            }
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onInventoryDrag(InventoryDragEvent event) {
+        ItemUtil items = manager.getItemUtil();
+        if (items.isLockedParkourItem(event.getCursor()) || items.isLockedParkourItem(event.getOldCursor())) {
+            event.setCancelled(true);
+            return;
+        }
+        for (ItemStack item : event.getNewItems().values()) {
+            if (items.isLockedParkourItem(item)) {
+                event.setCancelled(true);
+                return;
+            }
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onSwapHandItems(PlayerSwapHandItemsEvent event) {
+        ItemUtil items = manager.getItemUtil();
+        if (items.isLockedParkourItem(event.getMainHandItem()) || items.isLockedParkourItem(event.getOffHandItem())) {
+            event.setCancelled(true);
+        }
     }
 
     private boolean isSameBlock(Location from, Location to) {

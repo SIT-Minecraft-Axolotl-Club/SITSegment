@@ -119,6 +119,14 @@ public class ItemUtil {
         return meta.getPersistentDataContainer().has(exitKey, PersistentDataType.BYTE);
     }
 
+    /**
+     * 三件跑酷道具（返回上一记录点、退出当前跑酷、重新开始跑酷）按物品本身识别，
+     * 判定与玩家所在世界、所在地图无关。
+     */
+    public boolean isLockedParkourItem(ItemStack item) {
+        return isReturnItem(item) || isRestartItem(item) || isExitItem(item);
+    }
+
     public boolean isPracticeReturnItem(ItemStack item) {
         if (item == null || item.getType() != Material.SLIME_BALL) {
             return false;
