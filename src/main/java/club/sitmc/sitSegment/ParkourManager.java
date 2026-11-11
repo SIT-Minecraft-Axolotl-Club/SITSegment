@@ -36,6 +36,10 @@ public class ParkourManager {
     private BukkitTask tickTask;
     private int tickCounter;
     private static final int ACTIONBAR_PERIOD_TICKS = 5;
+    /** 重新开始 / 退出道具双击确认的有效期（毫秒）。 */
+    private static final long CONFIRM_WINDOW_MS = 5000L;
+    /** 按玩家、按道具分别记录的待确认右键。 */
+    private final Map<UUID, PendingConfirm> pendingConfirms = new HashMap<>();
 
     /**
      * Set to true after world-dependent config has been loaded successfully.
@@ -402,9 +406,12 @@ public class ParkourManager {
         if (player == null) {
             return;
         }
-        RunSession session = sessions.remove(player.getUniqueId());
+        UUID playerId = player.getUniqueId();
+        // 切换世界、跨世界传送与退出服务器都会让待确认的右键作废。
+        pendingConfirms.remove(playerId);
+        RunSession session = sessions.remove(playerId);
         if (session != null && session.isStarted()) {
-            saveSession(player.getUniqueId(), session);
+            saveSession(playerId, session);
         }
         messages.clearActionBar(player);
     }
@@ -545,6 +552,10 @@ public class ParkourManager {
             messages.send(player, "&c当前世界未设置起点。");
             return;
         }
+        if (!consumeConfirm(player.getUniqueId(), ConfirmKind.RESTART)) {
+            requestConfirm(player, ConfirmKind.RESTART, "&e再次右键确认重新开始跑酷（5 秒内有效）");
+            return;
+        }
         sessions.remove(player.getUniqueId());
         clearSavedSession(player.getUniqueId(), world.getName());
         Location start = data.getStart();
@@ -556,6 +567,18 @@ public class ParkourManager {
         messages.send(player, "&a已重新开始跑酷。");
         giveDefaultItems(player);
     }
+
+    public void handleExitItem(Player player) {
+        if (player == null) {
+            return;
+        }
+        if (!consumeConfirm(player.getUniqueId(), ConfirmKind.EXIT)) {
+            requestConfirm(player, ConfirmKind.EXIT, "&e再次右键确认退出当前跑酷（5 秒内有效）");
+            return;
+        }
+        handleExitParkour(player);
+    }
+
     public void handleExitParkour(Player player) {
         if (player == null) {
             return;
@@ -1039,5 +1062,36 @@ public class ParkourManager {
         all.addAll(onlySprintWorlds);
         all.addAll(records.keySet());
         return all;
+    }
+
+    /**
+     * 记录一次待确认的道具右键，并提示玩家再次右键确认。
+     */
+    private void requestConfirm(Player player, ConfirmKind kind, String message) {
+        pendingConfirms.put(player.getUniqueId(), new PendingConfirm(kind, System.currentTimeMillis() + CONFIRM_WINDOW_MS));
+        messages.send(player, message);
+    }
+
+    /**
+     * 取出待确认状态：只有同一件道具且仍在有效期内的右键才算确认。
+     */
+    private boolean consumeConfirm(UUID playerId, ConfirmKind kind) {
+        PendingConfirm pending = pendingConfirms.remove(playerId);
+        return pending != null && pending.kind == kind && pending.expiresAt >= System.currentTimeMillis();
+    }
+
+    private enum ConfirmKind {
+        RESTART,
+        EXIT
+    }
+
+    private static final class PendingConfirm {
+        private final ConfirmKind kind;
+        private final long expiresAt;
+
+        private PendingConfirm(ConfirmKind kind, long expiresAt) {
+            this.kind = kind;
+            this.expiresAt = expiresAt;
+        }
     }
 }

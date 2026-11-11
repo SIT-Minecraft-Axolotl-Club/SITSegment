@@ -284,7 +284,7 @@ public class ParkourListener implements Listener {
 
         if (isExit) {
             event.setCancelled(true);
-            manager.handleExitParkour(player);
+            manager.handleExitItem(player);
         }
     }
 }
