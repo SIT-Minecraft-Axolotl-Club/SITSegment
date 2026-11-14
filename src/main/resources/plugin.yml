@@ -50,7 +50,7 @@ permissions:
     description: Allow using /sitpk reload
     default: op
   sitsegment.command.board:
-    description: Allow using /sitpk board add, /sitpk board remove and /sitpk board list
+    description: Allow using /sitpk board add, /sitpk board remove, /sitpk board list and /sitpk board cleanup
     default: op
   sitsegment.command.top:
     description: Allow using /top

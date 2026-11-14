@@ -10,7 +10,9 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -18,6 +20,7 @@ import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
+import org.bukkit.persistence.PersistentDataType;
 
 /**
  * 排行榜榜牌：保存各地图已放置榜牌的位置与实体 UUID，并按成绩与附近玩家刷新悬浮文字。
@@ -34,9 +37,12 @@ public class LeaderboardBoardManager {
 
     private final ParkourManager manager;
     private final Map<String, List<Board>> boards = new HashMap<>();
+    private final NamespacedKey boardKey;
+    private final List<UUID> pendingCleanup = new ArrayList<>();
 
     public LeaderboardBoardManager(ParkourManager manager) {
         this.manager = manager;
+        this.boardKey = new NamespacedKey(manager.getPlugin(), "leaderboard_board");
     }
 
     /**
@@ -44,6 +50,8 @@ public class LeaderboardBoardManager {
      */
     public void load(FileConfiguration config) {
         boards.clear();
+        // 待处理的清理扫描结果不跨重启或重载保留。
+        pendingCleanup.clear();
         ConfigurationSection section = config.getConfigurationSection(CONFIG_KEY);
         if (section != null) {
             for (String worldName : section.getKeys(false)) {
@@ -104,6 +112,7 @@ public class LeaderboardBoardManager {
      */
     public void shutdown() {
         boards.clear();
+        pendingCleanup.clear();
     }
 
     /**
@@ -179,6 +188,121 @@ public class LeaderboardBoardManager {
     }
 
     /**
+     * 扫描残留榜牌实体：只统计带本项目榜牌标记、却没有对应榜牌记录的悬浮文字实体，不删除任何实体。
+     *
+     * @param player         执行者，省略世界名时用其所在世界
+     * @param requestedWorld 要扫描的世界名，为 {@code null} 时用执行者所在世界
+     */
+    public void scanResidual(Player player, String requestedWorld) {
+        if (player == null) {
+            return;
+        }
+        World world;
+        if (requestedWorld == null) {
+            world = player.getWorld();
+        } else {
+            world = Bukkit.getWorld(requestedWorld);
+            if (world == null) {
+                manager.getMessages().send(player, "&c找不到世界 " + requestedWorld + "。");
+                return;
+            }
+        }
+        List<UUID> found = new ArrayList<>();
+        // 只遍历已加载区块，扫描过程不加载任何区块。
+        for (Chunk chunk : world.getLoadedChunks()) {
+            for (Entity entity : chunk.getEntities()) {
+                if (!(entity instanceof TextDisplay display) || !isBoardMarked(display)) {
+                    continue;
+                }
+                if (hasBoardRecord(entity, world.getName())) {
+                    continue;
+                }
+                found.add(entity.getUniqueId());
+            }
+        }
+        pendingCleanup.clear();
+        pendingCleanup.addAll(found);
+        if (found.isEmpty()) {
+            if (requestedWorld == null) {
+                manager.getMessages().send(player, "&a当前世界没有残留榜牌实体。");
+            } else {
+                manager.getMessages().send(player, "&a世界 " + world.getName() + " 没有残留榜牌实体。");
+            }
+            return;
+        }
+        manager.getMessages().send(player, "&e发现 " + found.size()
+                + " 个残留榜牌实体，执行 /sitpk board cleanup confirm 清理，或 /sitpk board cleanup cancel 取消。");
+    }
+
+    /**
+     * 确认清理：只删除最近一次扫描列出且仍带榜牌标记的残留实体。
+     */
+    public void confirmCleanup(Player player) {
+        if (player == null) {
+            return;
+        }
+        if (pendingCleanup.isEmpty()) {
+            manager.getMessages().send(player, "&c没有待清理的榜牌扫描结果，请先执行 /sitpk board cleanup。");
+            return;
+        }
+        int removed = 0;
+        for (UUID entityId : pendingCleanup) {
+            Entity entity = Bukkit.getEntity(entityId);
+            if (entity instanceof TextDisplay display && isBoardMarked(display)) {
+                entity.remove();
+                removed++;
+            }
+        }
+        pendingCleanup.clear();
+        manager.getMessages().send(player, "&a已清理 " + removed + " 个残留榜牌实体。");
+    }
+
+    /**
+     * 取消清理：清空待处理的扫描结果，不删除任何实体。
+     */
+    public void cancelCleanup(Player player) {
+        if (player == null) {
+            return;
+        }
+        if (pendingCleanup.isEmpty()) {
+            manager.getMessages().send(player, "&c没有待清理的榜牌扫描结果，请先执行 /sitpk board cleanup。");
+            return;
+        }
+        pendingCleanup.clear();
+        manager.getMessages().send(player, "&a已取消榜牌清理。");
+    }
+
+    private boolean hasBoardRecord(Entity entity, String worldName) {
+        List<Board> worldBoards = boards.get(worldName);
+        if (worldBoards == null || worldBoards.isEmpty()) {
+            return false;
+        }
+        Location location = entity.getLocation();
+        for (Board board : worldBoards) {
+            if (entity.getUniqueId().equals(board.entityId)) {
+                return true;
+            }
+            if (Math.abs(location.getX() - board.x) < 2.0D
+                    && Math.abs(location.getY() - board.y) < 2.0D
+                    && Math.abs(location.getZ() - board.z) < 2.0D) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isBoardMarked(TextDisplay display) {
+        return display.getPersistentDataContainer().has(boardKey, PersistentDataType.BYTE);
+    }
+
+    private void markDisplay(TextDisplay display) {
+        if (display == null) {
+            return;
+        }
+        display.getPersistentDataContainer().set(boardKey, PersistentDataType.BYTE, (byte) 1);
+    }
+
+    /**
      * 刷新全部榜牌（成绩变化、附近玩家变化或重载后调用）。
      */
     public void updateAll() {
@@ -240,6 +364,7 @@ public class LeaderboardBoardManager {
                     ? Component.text(line.text, line.color, TextDecoration.BOLD)
                     : Component.text(line.text, line.color));
         }
+        markDisplay(display);
         display.text(content);
         board.renderedText = rendered;
     }
@@ -367,6 +492,7 @@ public class LeaderboardBoardManager {
         display.setSeeThrough(true);
         display.setGravity(false);
         display.setPersistent(true);
+        markDisplay(display);
     }
 
     private static final class Board {
