@@ -35,7 +35,7 @@ public class ParkourManager {
     private final Set<UUID> internalTeleports = new HashSet<>();
     private BukkitTask tickTask;
     private int tickCounter;
-    private static final int ACTIONBAR_PERIOD_TICKS = 10;
+    private static final int ACTIONBAR_PERIOD_TICKS = 5;
     /** 重新开始 / 退出道具双击确认的有效期（毫秒）。 */
     private static final long CONFIRM_WINDOW_MS = 5000L;
     /** 按玩家、按道具分别记录的待确认右键。 */
