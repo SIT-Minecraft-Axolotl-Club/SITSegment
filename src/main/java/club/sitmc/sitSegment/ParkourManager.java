@@ -25,6 +25,7 @@ public class ParkourManager {
     private final ItemUtil itemUtil;
     private final PracticeSpecManager practiceSpecManager;
     private final HologramManager hologramManager;
+    private final LeaderboardBoardManager boardManager;
     private final Map<String, WorldData> worldDataMap = new HashMap<>();
 
     private final Map<String, Map<UUID, RecordEntry>> records = new HashMap<>();
@@ -36,6 +37,8 @@ public class ParkourManager {
     private BukkitTask tickTask;
     private int tickCounter;
     private static final int ACTIONBAR_PERIOD_TICKS = 5;
+    /** 榜牌刷新周期（tick），用于跟随附近最近的玩家变化。 */
+    private static final int BOARD_REFRESH_PERIOD_TICKS = 20;
     /** 重新开始 / 退出道具双击确认的有效期（毫秒）。 */
     private static final long CONFIRM_WINDOW_MS = 5000L;
     /** 按玩家、按道具分别记录的待确认右键。 */
@@ -58,6 +61,7 @@ public class ParkourManager {
         this.itemUtil = new ItemUtil(plugin);
         this.practiceSpecManager = new PracticeSpecManager(plugin, messages, itemUtil, this);
         this.hologramManager = new HologramManager();
+        this.boardManager = new LeaderboardBoardManager(this);
     }
 
     /**
@@ -200,6 +204,8 @@ public class ParkourManager {
         for (World world : Bukkit.getWorlds()) {
             bindWorldData(world);
         }
+
+        boardManager.load(config);
     }
 
     public void setWorldDataLoaded(boolean loaded) {
@@ -264,6 +270,7 @@ public class ParkourManager {
                 config.set(basePath + "." + hologramEntry.getKey(), hologramEntry.getValue().toString());
             }
         }
+        boardManager.save(config);
         plugin.saveConfig();
     }
 
@@ -294,6 +301,7 @@ public class ParkourManager {
             }
         }
         sessions.clear();
+        boardManager.shutdown();
     }
 
     public MessageUtil getMessages() {
@@ -310,6 +318,10 @@ public class ParkourManager {
 
     public PracticeSpecManager getPracticeSpecManager() {
         return practiceSpecManager;
+    }
+
+    public LeaderboardBoardManager getBoardManager() {
+        return boardManager;
     }
 
     public WorldData getWorldData(World world) {
@@ -673,6 +685,9 @@ public class ParkourManager {
 
     private void tick() {
         final boolean updateActionBar = tickCounter % ACTIONBAR_PERIOD_TICKS == 0;
+        if (tickCounter % BOARD_REFRESH_PERIOD_TICKS == 0) {
+            boardManager.updateAll();
+        }
         Iterator<Map.Entry<UUID, RunSession>> iterator = sessions.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<UUID, RunSession> entry = iterator.next();
@@ -793,11 +808,13 @@ public class ParkourManager {
         if (entry == null || elapsed < entry.getTimeMs()) {
             worldRecords.put(playerId, new RecordEntry(playerId, player.getName(), elapsed));
             save();
+            boardManager.updateWorld(worldName);
             return true;
         }
         if (!player.getName().equals(entry.getName())) {
             entry.setName(player.getName());
             save();
+            boardManager.updateWorld(worldName);
         }
         return false;
     }
@@ -886,6 +903,20 @@ public class ParkourManager {
             return sorted;
         }
         return new ArrayList<>(sorted.subList(0, topN));
+    }
+
+    /**
+     * 取玩家在指定地图的成绩记录，无记录返回 null。
+     */
+    public RecordEntry getRecord(String worldName, UUID playerId) {
+        if (worldName == null || playerId == null) {
+            return null;
+        }
+        Map<UUID, RecordEntry> worldRecords = records.get(worldName);
+        if (worldRecords == null) {
+            return null;
+        }
+        return worldRecords.get(playerId);
     }
 
     /**
@@ -1008,6 +1039,7 @@ public class ParkourManager {
                 records.remove(worldName);
             }
             save();
+            boardManager.updateWorld(worldName);
         }
         return removed;
     }

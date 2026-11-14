@@ -6,5 +6,6 @@ points: {}
 holograms: {}
 records: {}
 sessions: {}
+boards: {}
 disabled-worlds: []
 spec-disabled-worlds: []
