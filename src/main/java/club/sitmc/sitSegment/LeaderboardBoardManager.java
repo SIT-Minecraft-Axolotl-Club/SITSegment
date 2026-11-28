@@ -34,6 +34,7 @@ public class LeaderboardBoardManager {
     private static final String SEPARATOR = "----------------";
     private static final String TITLE_SUFFIX = " \u6392\u884c\u699c";
     private static final String EMPTY_TEXT = "\u6682\u65e0\u8bb0\u5f55";
+    private static final String COMPLETION_PREFIX = "\u5b8c\u6210\u4eba\u6570\uff1a";
 
     private final ParkourManager manager;
     private final Map<String, List<Board>> boards = new HashMap<>();
@@ -437,6 +438,8 @@ public class LeaderboardBoardManager {
                     NamedTextColor.WHITE, false));
             rank++;
         }
+        lines.add(new DisplayLine(COMPLETION_PREFIX + manager.getRecordCount(board.worldName),
+                NamedTextColor.GRAY, false));
         Player nearest = findNearestPlayer(board, world);
         if (nearest != null) {
             int playerRank = manager.getPlayerRank(board.worldName, nearest.getUniqueId());

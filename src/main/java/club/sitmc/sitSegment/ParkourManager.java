@@ -906,6 +906,17 @@ public class ParkourManager {
     }
 
     /**
+     * 取指定地图有成绩的玩家数（即榜牌上的完成人数）。
+     */
+    public int getRecordCount(String worldName) {
+        if (worldName == null) {
+            return 0;
+        }
+        Map<UUID, RecordEntry> worldRecords = records.get(worldName);
+        return worldRecords == null ? 0 : worldRecords.size();
+    }
+
+    /**
      * 取玩家在指定地图的成绩记录，无记录返回 null。
      */
     public RecordEntry getRecord(String worldName, UUID playerId) {
