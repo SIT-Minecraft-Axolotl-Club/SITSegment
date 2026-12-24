@@ -22,6 +22,7 @@ public class ParkourCommand implements CommandExecutor, TabCompleter {
     private static final String PERM_RELOAD = "sitsegment.command.reload";
     private static final String PERM_EXIT = "sitsegment.command.exit";
     private static final String PERM_RECORD = "sitsegment.command.record";
+    private static final String PERM_BOARD = "sitsegment.command.board";
 
     private final ParkourManager manager;
     private final MessageUtil messages;
@@ -87,6 +88,13 @@ public class ParkourCommand implements CommandExecutor, TabCompleter {
                     return true;
                 }
                 handleRecord(sender, args);
+                return true;
+            case "board":
+                if (!sender.hasPermission(PERM_BOARD)) {
+                    messages.send(sender, "&c你没有权限。");
+                    return true;
+                }
+                handleBoard(sender, args);
                 return true;
             case "prac":
                 manager.getPracticeSpecManager().handlePrac(sender);
@@ -282,6 +290,50 @@ public class ParkourCommand implements CommandExecutor, TabCompleter {
                 + manager.formatDuration(removed.getTimeMs()) + "&a）。");
     }
 
+    private void handleBoard(CommandSender sender, String[] args) {
+        if (!(sender instanceof Player player)) {
+            messages.send(sender, "&c该命令只能由玩家执行。");
+            return;
+        }
+        if (args.length < 2) {
+            messages.send(sender, "&f用法: /sitpk board <add|remove|list|cleanup>");
+            return;
+        }
+        switch (args[1].toLowerCase()) {
+            case "add":
+                manager.getBoardManager().addBoard(player);
+                return;
+            case "remove":
+                manager.getBoardManager().removeNearestBoard(player);
+                return;
+            case "list":
+                manager.getBoardManager().listBoards(player);
+                return;
+            case "cleanup":
+                handleBoardCleanup(player, args);
+                return;
+            default:
+                messages.send(sender, "&f用法: /sitpk board <add|remove|list|cleanup>");
+        }
+    }
+
+    private void handleBoardCleanup(Player player, String[] args) {
+        if (args.length < 3) {
+            manager.getBoardManager().scanResidual(player, null);
+            return;
+        }
+        String target = args[2];
+        if ("confirm".equalsIgnoreCase(target)) {
+            manager.getBoardManager().confirmCleanup(player);
+            return;
+        }
+        if ("cancel".equalsIgnoreCase(target)) {
+            manager.getBoardManager().cancelCleanup(player);
+            return;
+        }
+        manager.getBoardManager().scanResidual(player, target);
+    }
+
     private void sendUsage(CommandSender sender) {
         if (sender.hasPermission(PERM_EXIT)) {
             messages.send(sender, "&f用法: /sitpk exit");
@@ -300,6 +352,9 @@ public class ParkourCommand implements CommandExecutor, TabCompleter {
         }
         if (sender.hasPermission(PERM_RECORD)) {
             messages.send(sender, "&f用法: /sitpk record delete <地图> <玩家>");
+        }
+        if (sender.hasPermission(PERM_BOARD)) {
+            messages.send(sender, "&f用法: /sitpk board <add|remove|list|cleanup>");
         }
         if (sender.hasPermission("sitsegment.command.prac")) {
             messages.send(sender, "&f用法: /sitpk prac 或 /prac");
@@ -376,6 +431,9 @@ public class ParkourCommand implements CommandExecutor, TabCompleter {
             if (sender.hasPermission(PERM_RECORD)) {
                 subs.add("record");
             }
+            if (sender.hasPermission(PERM_BOARD)) {
+                subs.add("board");
+            }
             if (sender.hasPermission("sitsegment.command.prac")) {
                 subs.add("prac");
             }
@@ -407,6 +465,19 @@ public class ParkourCommand implements CommandExecutor, TabCompleter {
             if ("record".equalsIgnoreCase(args[0]) && sender.hasPermission(PERM_RECORD)) {
                 return filterPrefix(args[1], List.of("delete"));
             }
+            if ("board".equalsIgnoreCase(args[0]) && sender.hasPermission(PERM_BOARD)) {
+                return filterPrefix(args[1], List.of("add", "remove", "list", "cleanup"));
+            }
+        }
+        if (args.length == 3
+                && "board".equalsIgnoreCase(args[0])
+                && "cleanup".equalsIgnoreCase(args[1])
+                && sender.hasPermission(PERM_BOARD)) {
+            List<String> options = new ArrayList<>(List.of("confirm", "cancel"));
+            for (World world : Bukkit.getWorlds()) {
+                options.add(world.getName());
+            }
+            return filterPrefix(args[2], options);
         }
         if (args.length == 3
                 && "record".equalsIgnoreCase(args[0])
